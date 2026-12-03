@@ -1,0 +1,157 @@
+diff --git a/software/src/robots/xlerobot_2wheels/config_xlerobot_2wheels.py b/software/src/robots/xlerobot_2wheels/config_xlerobot_2wheels.py
+index acbccdf..4c4e06c 100644
+--- a/software/src/robots/xlerobot_2wheels/config_xlerobot_2wheels.py
++++ b/software/src/robots/xlerobot_2wheels/config_xlerobot_2wheels.py
+@@ -55,10 +55,15 @@ class XLerobot2WheelsConfig(RobotConfig):
+     port2: str = "/dev/ttyACM1"  # port to connect to the bus (arms + 2 wheels)
+     disable_torque_on_disconnect: bool = True
+ 
++    # False runs the arms and head without the wheel servos (IDs 9 and 10) on port2,
++    # for example on a desk before the base is built. The robot keeps its x.vel and
++    # theta.vel features, reports them as 0 and ignores drive commands.
++    wheels: bool = True
++
+     # `max_relative_target` limits the magnitude of the relative positional target vector for safety purposes.
+     # Set this to a positive scalar to have the same value for all motors, or a list that is the same length as
+     # the number of motors in your follower arms.
+-    max_relative_target: int | None = None
++    max_relative_target: float | dict[str, float] | None = None
+ 
+     cameras: dict[str, CameraConfig] = field(default_factory=xlerobot_2wheels_cameras_config)
+ 
+diff --git a/software/src/robots/xlerobot_2wheels/xlerobot_2wheels.py b/software/src/robots/xlerobot_2wheels/xlerobot_2wheels.py
+index 5d7b6c7..278e590 100644
+--- a/software/src/robots/xlerobot_2wheels/xlerobot_2wheels.py
++++ b/software/src/robots/xlerobot_2wheels/xlerobot_2wheels.py
+@@ -90,33 +90,26 @@ class XLerobot2Wheels(Robot):
+             },
+             calibration= calibration1,
+         )
++        motors2 = {
++            # right arm
++            "right_arm_shoulder_pan": Motor(1, "sts3215", norm_mode_body),
++            "right_arm_shoulder_lift": Motor(2, "sts3215", norm_mode_body),
++            "right_arm_elbow_flex": Motor(3, "sts3215", norm_mode_body),
++            "right_arm_wrist_flex": Motor(4, "sts3215", norm_mode_body),
++            "right_arm_wrist_roll": Motor(5, "sts3215", norm_mode_body),
++            "right_arm_gripper": Motor(6, "sts3215", MotorNormMode.RANGE_0_100),
++        }
++        if config.wheels:
++            # base - only 2 wheels for differential drive
++            motors2["base_left_wheel"] = Motor(9, "sts3215", MotorNormMode.RANGE_M100_100)
++            motors2["base_right_wheel"] = Motor(10, "sts3215", MotorNormMode.RANGE_M100_100)
+         if self.calibration.get("right_arm_shoulder_pan") is not None:
+-            calibration2 = {
+-                "right_arm_shoulder_pan": self.calibration.get("right_arm_shoulder_pan"),
+-                "right_arm_shoulder_lift": self.calibration.get("right_arm_shoulder_lift"),
+-                "right_arm_elbow_flex": self.calibration.get("right_arm_elbow_flex"),
+-                "right_arm_wrist_flex": self.calibration.get("right_arm_wrist_flex"),
+-                "right_arm_wrist_roll": self.calibration.get("right_arm_wrist_roll"),
+-                "right_arm_gripper": self.calibration.get("right_arm_gripper"),
+-                "base_left_wheel": self.calibration.get("base_left_wheel"),
+-                "base_right_wheel": self.calibration.get("base_right_wheel"),
+-            }
++            calibration2 = {name: self.calibration[name] for name in motors2 if name in self.calibration}
+         else:
+             calibration2 = self.calibration
+         self.bus2= FeetechMotorsBus(
+             port=self.config.port2,
+-            motors={
+-                # right arm
+-                "right_arm_shoulder_pan": Motor(1, "sts3215", norm_mode_body),
+-                "right_arm_shoulder_lift": Motor(2, "sts3215", norm_mode_body),
+-                "right_arm_elbow_flex": Motor(3, "sts3215", norm_mode_body),
+-                "right_arm_wrist_flex": Motor(4, "sts3215", norm_mode_body),
+-                "right_arm_wrist_roll": Motor(5, "sts3215", norm_mode_body),
+-                "right_arm_gripper": Motor(6, "sts3215", MotorNormMode.RANGE_0_100),
+-                # base - only 2 wheels for differential drive
+-                "base_left_wheel": Motor(9, "sts3215", MotorNormMode.RANGE_M100_100),
+-                "base_right_wheel": Motor(10, "sts3215", MotorNormMode.RANGE_M100_100),
+-            },
++            motors=motors2,
+             calibration=calibration2,
+         )
+         self.left_arm_motors = [motor for motor in self.bus1.motors if motor.startswith("left_arm")]
+@@ -328,8 +321,14 @@ class XLerobot2Wheels(Robot):
+         
+         for name in self.base_motors:
+             self.bus2.write("Operating_Mode", name, OperatingMode.VELOCITY.value)
+-        
+-        
++
++        # Hold each joint where it is: a servo moves to its Goal_Position as soon as its torque
++        # turns on, and that register can be stale (an earlier session, or a new homing offset
++        # after calibration).
++        for bus, motors in ((self.bus1, self.left_arm_motors + self.head_motors), (self.bus2, self.right_arm_motors)):
++            present = bus.sync_read("Present_Position", motors, normalize=False, num_retry=3)
++            bus.sync_write("Goal_Position", present, normalize=False)
++
+         self.bus1.enable_torque()
+         self.bus2.enable_torque()
+         
+@@ -518,12 +517,14 @@ class XLerobot2Wheels(Robot):
+         left_arm_pos = self.bus1.sync_read("Present_Position", self.left_arm_motors)
+         right_arm_pos = self.bus2.sync_read("Present_Position", self.right_arm_motors)
+         head_pos = self.bus1.sync_read("Present_Position", self.head_motors)
+-        base_wheel_vel = self.bus2.sync_read("Present_Velocity", self.base_motors)
+-        
+-        base_vel = self._wheel_raw_to_body(
+-            base_wheel_vel["base_left_wheel"],
+-            base_wheel_vel["base_right_wheel"],
+-        )
++        if self.base_motors:
++            base_wheel_vel = self.bus2.sync_read("Present_Velocity", self.base_motors)
++            base_vel = self._wheel_raw_to_body(
++                base_wheel_vel["base_left_wheel"],
++                base_wheel_vel["base_right_wheel"],
++            )
++        else:
++            base_vel = {"x.vel": 0.0, "theta.vel": 0.0}  # no wheels (config.wheels is False)
+         
+         left_arm_state = {f"{k}.pos": v for k, v in left_arm_pos.items()}
+         right_arm_state = {f"{k}.pos": v for k, v in right_arm_pos.items()}
+@@ -578,11 +579,20 @@ class XLerobot2Wheels(Robot):
+             # Combine all present positions
+             present_pos = {**present_pos_left, **present_pos_right, **present_pos_head}
+ 
+-            # Ensure safe goal position for each arm and head
++            # Ensure safe goal position for each arm and head. sync_read names the motors without
++            # the ".pos" that the action keys carry.
+             goal_present_pos = {
+-                key: (g_pos, present_pos[key]) for key, g_pos in chain(left_arm_pos.items(), right_arm_pos.items(), head_pos.items())
++                key: (g_pos, present_pos[key.removesuffix(".pos")])
++                for key, g_pos in chain(left_arm_pos.items(), right_arm_pos.items(), head_pos.items())
+             }
+-            safe_goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
++            # LeRobot's ensure_safe_goal_position accepts a float or a dict, not an int such as 5.
++            max_relative_target = self.config.max_relative_target
++            if isinstance(max_relative_target, int):
++                max_relative_target = float(max_relative_target)
++            # A base-only action has no joint targets to cap.
++            safe_goal_pos = (
++                ensure_safe_goal_position(goal_present_pos, max_relative_target) if goal_present_pos else {}
++            )
+ 
+             # Update the action with the safe goal positions
+             left_arm_pos = {k: v for k, v in safe_goal_pos.items() if k in left_arm_pos}
+@@ -600,8 +610,10 @@ class XLerobot2Wheels(Robot):
+             self.bus2.sync_write("Goal_Position", right_arm_pos_raw)
+         if head_pos_raw:
+             self.bus1.sync_write("Goal_Position", head_pos_raw)
+-        if base_wheel_goal_vel:
++        if base_wheel_goal_vel and self.base_motors:
+             self.bus2.sync_write("Goal_Velocity", base_wheel_goal_vel)
++        if not self.base_motors:
++            base_goal_vel = dict.fromkeys(base_goal_vel, 0.0)  # nothing drove
+         return {
+             **left_arm_pos,
+             **right_arm_pos,
+@@ -610,6 +622,8 @@ class XLerobot2Wheels(Robot):
+         }
+ 
+     def stop_base(self):
++        if not self.base_motors:
++            return
+         self.bus2.sync_write("Goal_Velocity", dict.fromkeys(self.base_motors, 0), num_retry=5)
+         logger.info("Base motors stopped")
+ 
