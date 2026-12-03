@@ -1,0 +1,13 @@
+[project]
+name = "lerobot_robot_xlerobot_sim"
+version = "0.1.0"
+description = "A simulated XLeRobot for LeRobot's tools, backed by the xlerobot_rl MuJoCo tasks"
+requires-python = ">=3.12"
+dependencies = ["lerobot", "xlerobot_rl"]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["lerobot_robot_xlerobot_sim*"]

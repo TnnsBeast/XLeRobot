@@ -1,0 +1,20 @@
+[project]
+name = "xlerobot_rl"
+version = "0.1.0"
+description = "RL tasks and training scripts for XLeRobot in MuJoCo"
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium",
+    "mujoco",
+    "mujoco-python-viewer",
+    "numpy",
+    "stable-baselines3",
+    "tensorboard",
+]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["xlerobot_rl*"]

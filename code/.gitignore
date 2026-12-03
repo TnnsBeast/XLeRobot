@@ -1,0 +1,6 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# Links to sibling folders of this repo, kept for convenience in the workspace
+vr/visionos
+vr/control_app
