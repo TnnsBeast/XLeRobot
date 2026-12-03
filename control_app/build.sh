@@ -14,6 +14,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 xcrun --sdk macosx swiftc -O -target arm64-apple-macos26.0 -swift-version 5 -parse-as-library -disable-sandbox \
     -module-name XLeRobotControl -o "$BIN" Sources/*.swift
 
+# Pictures for the calibration page (made by tools/make_calibration_images.py).
+cp -R Resources/Calibration "$APP/Contents/Resources/"
+
 # The icon, drawn by the app itself.
 ICONSET=$(mktemp -d)/AppIcon.iconset
 mkdir -p "$ICONSET"

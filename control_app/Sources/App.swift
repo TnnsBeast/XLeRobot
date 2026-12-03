@@ -36,6 +36,7 @@ enum Page: String, CaseIterable, Identifiable {
     let headsets: HeadsetController
     let demos: DemoLibrary
     let manual: ManualControl
+    let calibration: CalibrationController
     var page: Page = .teleop
 
     init() {
@@ -43,6 +44,7 @@ enum Page: String, CaseIterable, Identifiable {
         manual = ManualControl(bridge: bridge)
         headsets = HeadsetController(log: log)
         demos = DemoLibrary(log: log)
+        calibration = CalibrationController(log: log)
     }
 }
 

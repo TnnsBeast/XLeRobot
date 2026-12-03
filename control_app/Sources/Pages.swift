@@ -93,6 +93,7 @@ struct RobotSetupView: View {
     @Environment(AppModel.self) private var model
     @State private var ports: [String] = RobotSetup.serialPorts()
     @State private var cameras: [String] = RobotSetup.cameras()
+    @State private var showCalibration = false
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -109,9 +110,16 @@ struct RobotSetupView: View {
                         Text("Simulator").tag(RobotChoice.simulator)
                     }
                     .frame(maxWidth: 380)
+                    if settings.robot == .xlerobot2Wheels {
+                        Toggle("Wheels connected", isOn: $settings.wheels)
+                        if !settings.wheels {
+                            Note(text: "Arms and head only: the wheel servos (9 and 10) can stay unplugged, and driving does nothing. Calibrate again after you connect the wheels.",
+                                 symbol: "info.circle")
+                        }
+                    }
                     HStack {
                         portPicker("Left arm and head", selection: $settings.port1)
-                        portPicker("Right arm and wheels", selection: $settings.port2)
+                        portPicker(settings.armsOnly ? "Right arm" : "Right arm and wheels", selection: $settings.port2)
                         Button { ports = RobotSetup.serialPorts() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                             .buttonStyle(.glass)
                     }
@@ -120,9 +128,12 @@ struct RobotSetupView: View {
                 }
 
                 Step(number: 2, title: "Calibrate the motors") {
-                    Text("LeRobot records each joint's middle and range. It asks you to move the joints, so it runs in Terminal. The bridge won't start a real robot until this is done.").foregroundStyle(.secondary)
+                    Text("The app learns where each joint's middle and end stops are: you hold each arm in a pose, then move each joint from stop to stop. The bridge won't start a real robot until this is done.").foregroundStyle(.secondary)
                     HStack(spacing: 12) {
-                        Button { RobotSetup.calibrate(settings) } label: { Label("Calibrate in Terminal", systemImage: "terminal") }
+                        Button { showCalibration = true } label: { Label("Calibrate…", systemImage: "scope") }
+                            .buttonStyle(.glassProminent)
+                            .disabled(!settings.robot.isReal || settings.port1.isEmpty || settings.port2.isEmpty || model.bridge.isActive)
+                        Button { RobotSetup.calibrate(settings) } label: { Label("In Terminal", systemImage: "terminal") }
                             .buttonStyle(.glass)
                             .disabled(!settings.robot.isReal || settings.port1.isEmpty || settings.port2.isEmpty)
                         if settings.robot.isReal {
@@ -130,10 +141,16 @@ struct RobotSetupView: View {
                             Chip(text: done ? "Calibrated" : "Not calibrated yet", color: done ? .green : .orange)
                         }
                     }
+                    if model.bridge.isActive {
+                        Note(text: "Stop the teleop session first: it uses the motor boards.", symbol: "exclamationmark.triangle", color: .orange)
+                    }
+                }
+                .sheet(isPresented: $showCalibration) {
+                    CalibrationView().environment(model)
                 }
 
                 Step(number: 3, title: "Check that every joint turns the right way") {
-                    Text("A window shows the simulated robot copying the real one. Move each joint and watch that the simulated one moves the same way. Shoulder pan, wrist roll, the head and the grippers haven't been checked against a real robot yet.")
+                    Text("A window shows the simulated robot copying the real one. Move each joint and watch that the simulated one moves the same way. The head has no shape in the simulator: watch its numbers in the window's text.")
                         .foregroundStyle(.secondary)
                     HStack {
                         Button { RobotSetup.checkJoints(settings, torqueOff: false, log: model.log) } label: { Label("Open joint check", systemImage: "figure.arms.open") }

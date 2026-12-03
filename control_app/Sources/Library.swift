@@ -98,7 +98,7 @@ struct Demo: Identifiable, Hashable {
         cd \(shellQuote(Workspace.root.path))
         echo "Calibrating the XLeRobot's motors. Follow the prompts; press Return after each step."
         .venv/bin/lerobot-calibrate --robot.type=\(settings.robot.robotType) --robot.id=\(Workspace.robotID) \\
-            --robot.port1=\(shellQuote(settings.port1)) --robot.port2=\(shellQuote(settings.port2))
+            --robot.port1=\(shellQuote(settings.port1)) --robot.port2=\(shellQuote(settings.port2))\(settings.armsOnly ? " --robot.wheels=false" : "")
         echo; echo "Finished. You can close this window."
         """
         openInTerminal(script, name: "calibrate-xlerobot")

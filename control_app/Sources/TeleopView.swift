@@ -95,7 +95,7 @@ struct HeroPanel: View {
 
     private var robotDetail: String {
         let settings = model.settings
-        let what = settings.robot.isReal ? settings.robot.title : "\(settings.scene.capitalized) scene"
+        let what = settings.robot.isReal ? settings.robotTitle : "\(settings.scene.capitalized) scene"
         guard let status = model.bridge.status else { return what }
         let engaged = status.arms.values.filter(\.engaged).count
         return engaged == 0 ? what : "\(engaged == 2 ? "Both arms" : "One arm") engaged"

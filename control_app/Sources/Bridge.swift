@@ -46,6 +46,12 @@ enum RobotChoice: String, CaseIterable, Identifiable {
     var useTableHeight: Bool { didSet { defaults.set(useTableHeight, forKey: "useTableHeight") } }
     var tableHeight: Double { didSet { defaults.set(tableHeight, forKey: "tableHeight") } }
     var maxStepDegrees: Double { didSet { defaults.set(maxStepDegrees, forKey: "maxStepDegrees") } }
+    /// The two-wheel robot's wheel servos are plugged in. Off runs only the arms and head.
+    var wheels: Bool { didSet { defaults.set(wheels, forKey: "wheels") } }
+
+    /// True when the two-wheel robot runs without its wheels.
+    var armsOnly: Bool { robot == .xlerobot2Wheels && !wheels }
+    var robotTitle: String { armsOnly ? "XLeRobot, arms and head only" : robot.title }
 
     /// persist false keeps changes out of the saved settings (for tests).
     init(persist: Bool = true) {
@@ -69,12 +75,14 @@ enum RobotChoice: String, CaseIterable, Identifiable {
         useTableHeight = d.object(forKey: "useTableHeight") as? Bool ?? true
         tableHeight = d.object(forKey: "tableHeight") as? Double ?? 0.75
         maxStepDegrees = d.object(forKey: "maxStepDegrees") as? Double ?? 5
+        wheels = d.object(forKey: "wheels") as? Bool ?? true
     }
 
     /// The motor bus settings LeRobot needs for a real robot.
     var robotConfig: [String: Any] {
         var config: [String: Any] = ["id": Workspace.robotID, "port1": port1, "port2": port2, "use_degrees": true]
         if maxStepDegrees > 0 { config["max_relative_target"] = maxStepDegrees }
+        if armsOnly { config["wheels"] = false }
         return config
     }
 

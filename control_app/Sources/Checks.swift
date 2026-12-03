@@ -37,6 +37,46 @@ import SwiftUI
         for page in Page.allCases {
             render(model, page: page, name: page.rawValue, folder: folder)
         }
+        renderCalibration(model, folder: folder)
+    }
+
+    /// The calibration page at each step, with made-up readings.
+    static func renderCalibration(_ model: AppModel, folder: URL) {
+        let arm = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"]
+        let left = CalibrationGroup(id: "left", title: "Left arm and head",
+                                    motors: arm.map { "left_arm_\($0)" } + ["head_motor_1", "head_motor_2"])
+        let right = CalibrationGroup(id: "right", title: "Right arm", motors: arm.map { "right_arm_\($0)" })
+        let spans = [(900, 3100, 1500), (1100, 2900, 2400), (1000, 2200, 2100), (2000, 2100, 2050),
+                     (600, 3500, 3300), (1900, 2700, 2600), (1500, 2600, 2000), (2047, 2047, 2047)]
+        var joints: [String: JointReading] = [:]
+        for (motor, span) in zip(left.motors, spans) { joints[motor] = JointReading(pos: span.2, min: span.0, max: span.1) }
+        let shots: [(String, () -> Void)] = [
+            ("calibrate-1-intro", { model.calibration.preview(phase: .idle) }),
+            ("calibrate-2-pose", { model.calibration.preview(phase: .working, step: .pose, groups: [left, right]) }),
+            ("calibrate-3-range", { model.calibration.preview(phase: .working, step: .range, groups: [left, right], joints: joints) }),
+            ("calibrate-4-right-pose", { model.calibration.preview(phase: .working, step: .middle, groups: [left, right], groupIndex: 1) }),
+            ("calibrate-5-saved", { model.calibration.preview(phase: .saved) }),
+        ]
+        for (name, setUp) in shots {
+            setUp()
+            renderView(AnyView(CalibrationView(resetsOnAppear: false).environment(model)), size: CGSize(width: 900, height: 760), name: name, folder: folder)
+        }
+    }
+
+    static func renderView(_ view: AnyView, size: CGSize, name: String, folder: URL) {
+        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -4000, y: -4000), size: size),
+                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        wait(1.0)
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?
+            .write(to: folder.appendingPathComponent("\(name).png"))
+        window.orderOut(nil)
+        print("Saved \(name).png")
     }
 
     static func render(_ model: AppModel, page: Page, name: String, folder: URL) {
@@ -110,6 +150,16 @@ struct AppIcon: View {
         }
 
         let log = LogStore()
+        // Arms-only mode: the two-wheel robot without its wheel servos.
+        let armsOnly = BridgeSettings(persist: false)
+        armsOnly.robot = .xlerobot2Wheels
+        armsOnly.port1 = "/dev/a"
+        armsOnly.port2 = "/dev/b"
+        armsOnly.wheels = false
+        check(armsOnly.arguments().contains { $0.contains("\"wheels\":false") }, "arms-only mode tells the robot it has no wheels")
+        armsOnly.wheels = true
+        check(!armsOnly.arguments().contains { $0.contains("\"wheels\":") }, "with the wheels on, the robot settings don't mention them")
+
         let settings = BridgeSettings(persist: false)
         settings.robot = .simulator
         settings.scene = "empty"
